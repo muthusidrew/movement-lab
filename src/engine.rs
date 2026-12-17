@@ -16,6 +16,7 @@ const TRAIL_FADE: f32 = 0.85;
 const JUMP_BUFFER_DURATION: f32 = 0.12;
 const DASH_DURATION: f32 = 0.14;
 const DASH_COOLDOWN: f32 = 0.45;
+const WALL_FRICTION: f32 = 60.0;
 
 pub const PLAYER_W: f32 = 28.0;
 pub const PLAYER_H: f32 = 36.0;
@@ -81,6 +82,7 @@ pub struct MovementParams {
     pub coyote_time: f32,
     pub dash_speed: f32, // 0.0 disables dash for this preset
     pub world_time_scale: f32,
+    pub wall_friction: f32,
 }
 
 impl MovementParams {
@@ -104,6 +106,7 @@ impl MovementParams {
 
             //shared
             fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
+            wall_friction: 0.0,
         }
     }
 
@@ -127,6 +130,7 @@ impl MovementParams {
 
             //shared
             fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
+            wall_friction: 0.0,
         }
     }
 
@@ -147,6 +151,7 @@ impl MovementParams {
             // ForceDrag
             move_force: 0.0,
             drag: 0.0, // horizontal terminal ≈ 625 px/s, τ ≈ 0.25s
+            wall_friction: 0.0,
 
             //shared
             fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
@@ -174,6 +179,7 @@ impl MovementParams {
             coyote_time: 0.0,       // unforgiving
             dash_speed: 0.0,        // no dash
             world_time_scale: 1.0,
+            wall_friction: WALL_FRICTION,
         }
     }
 }
@@ -198,6 +204,8 @@ pub struct Player {
     pub dash_cooldown: f32,
     pub facing: f32,
     pub trail: Vec<(f32, f32, f32)>, // (x, y, alpha)
+    pub touching_wall: bool,
+    pub wall_dir: f32,
 }
 
 impl Player {
@@ -223,6 +231,8 @@ impl Player {
             dash_cooldown: 0.0,
             facing: 1.0,
             trail: Vec::with_capacity(TRAIL_CAPACITY + 1),
+            touching_wall: false,
+            wall_dir: 1.0,
         }
     }
 }
@@ -251,7 +261,7 @@ impl GameEngine {
         let level = id.build();
         let (sx, sy) = level.player_spawn;
         Self {
-            params: MovementParams::hollow_knight(),
+            params: MovementParams::n_plus(),
             input: InputState::default(),
             player: Player::new(sx, sy),
             level, // <-- Pass in the layout
@@ -391,16 +401,26 @@ impl GameEngine {
         }
 
         // X Axis Move & Collide
+        self.player.touching_wall = false;
         self.player.bounds.x += self.player.vx * dt;
         for plat in &self.level.platforms {
             if self.player.bounds.intersects(plat) {
                 if self.player.vx > 0.0 {
                     self.player.bounds.x = plat.x - self.player.bounds.w;
+                    self.player.wall_dir = 1.0;
                 } else if self.player.vx < 0.0 {
                     self.player.bounds.x = plat.x + plat.w;
+                    self.player.wall_dir = -1.0;
                 }
                 self.player.vx = 0.0;
+                self.player.touching_wall = true;
             }
+        }
+
+        if self.player.touching_wall && self.player.vy * self.gravity_dir > 0.0 {
+            let decay = (-self.params.wall_friction * dt).exp();
+            self.player.vx *= decay;
+            self.player.vy *= decay;
         }
 
         // Y Axis Move & Collide
@@ -409,14 +429,18 @@ impl GameEngine {
         for plat in &self.level.platforms {
             if self.player.bounds.intersects(plat) {
                 if self.player.vy > 0.0 {
+                    //going up
                     self.player.bounds.y = plat.y - self.player.bounds.h;
                     if self.gravity_dir > 0.0 {
+                        //gravity wants you down
                         self.player.grounded = true;
                         self.player.coyote_timer = self.params.coyote_time;
                     }
                 } else if self.player.vy < 0.0 {
+                    //going down
                     self.player.bounds.y = plat.y + plat.h;
                     if self.gravity_dir < 0.0 {
+                        //gravity wants you up
                         self.player.grounded = true;
                         self.player.coyote_timer = self.params.coyote_time;
                     }
