@@ -189,7 +189,6 @@ pub fn draw_sidebar(world: &mut GameEngine, sidebar_x: f32, sidebar_w: f32) {
                         &mut world.params.move_force,
                         100.0..10000.0,
                     );
-                    slider(ui, "drag", &mut world.params.drag, 0.1..20.0);
                 }
             }
 
@@ -222,6 +221,28 @@ pub fn draw_sidebar(world: &mut GameEngine, sidebar_x: f32, sidebar_w: f32) {
                 "world_time_scale",
                 &mut world.params.world_time_scale,
                 0.0..2.1,
+            );
+            slider(
+                ui,
+                "drag_surface",
+                &mut world.params.drag_surface,
+                0.1..20.0,
+            );
+            slider(ui, "drag_air", &mut world.params.drag_air, 0.1..20.0);
+            // Terminal readouts — derived from the sliders above. Shown for both models;
+            // for TargetVelocity the vx terminals just echo move_speed and fall is "—".
+            let fmt = |v: Option<f32>| v.map(|x| format!("{:.0}", x)).unwrap_or_else(|| "—".into());
+            ui.label(
+                None,
+                &format!(
+                    "Term vx: surf {} | air {}",
+                    fmt(world.params.terminal_vx_surface()),
+                    fmt(world.params.terminal_vx_air()),
+                ),
+            );
+            ui.label(
+                None,
+                &format!("Term fall: {}", fmt(world.params.terminal_fall_vy()),),
             );
         });
 }

@@ -94,6 +94,7 @@ async fn main() {
         render::draw_world(&world, alpha);
 
         set_default_camera();
+        draw_text(format!("FPS: {}", get_fps()), 12.0, 22.0, 18.0, WHITE);
         if sidebar_open {
             render::draw_sidebar(&mut world, screen_width() - SIDEBAR_W, SIDEBAR_W);
         }

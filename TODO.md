@@ -42,6 +42,20 @@
 - [x] N+ preset (`MovementParams::n_plus()`) tuned for the 820×500 arena.
 - [x] Fixed logic bug preventing jumping in realistic momentum (`grounded ||` gate).
 
+- [x] **Wall friction** — currently wall contact only zeros `vx`, so sliding down
+      a wall accelerates freely under gravity. N+ applies `WALL_FRICTION = 6`
+      to vertical velocity while wall-sliding (`vy -= WALL_FRICTION * vy * dt`).
+      Add `wall_friction: f32` to `MovementParams`, apply in the Y-collision
+      loop when X-collision indicated a wall contact. This is the missing piece
+      between "stopped by a wall" and "sliding down a wall."
+- [x] **Separate `drag_y` from `drag`** — currently vertical drag = `drag * 0.5`
+      (hardcoded N+ ratio). Expose as `drag_y: f32` so you can tune fall
+      terminal velocity independently. Terminal fall = `fall_gravity_mult * gravity / drag_y`. Decided its better to have `drag_surface` and `drag_air`.
+- [x] **Terminal velocity readout** — with ForceDrag, `move_force / drag` is the
+      horizontal terminal and `fall_gravity_mult * gravity / (drag * 0.5)` is the
+      fall terminal. Show both live in the sidebar next to the sliders. Cheap,
+      and it turns the sliders into an actual tuning interface.
+
 ### UI
 
 - [x] Sidebar UI via `widgets::Group` + vertical layout
@@ -67,22 +81,9 @@ like is ForceDrag — prioritize it.
 
 ### ForceDrag family (N+)
 
-- [ ] **Wall friction** — currently wall contact only zeros `vx`, so sliding down
-      a wall accelerates freely under gravity. N+ applies `WALL_FRICTION = 6`
-      to vertical velocity while wall-sliding (`vy -= WALL_FRICTION * vy * dt`).
-      Add `wall_friction: f32` to `MovementParams`, apply in the Y-collision
-      loop when X-collision indicated a wall contact. This is the missing piece
-      between "stopped by a wall" and "sliding down a wall."
-- [ ] **Separate `drag_y` from `drag`** — currently vertical drag = `drag * 0.5`
-      (hardcoded N+ ratio). Expose as `drag_y: f32` so you can tune fall
-      terminal velocity independently. Terminal fall = `fall_gravity_mult * gravity / drag_y`.
 - [ ] **Slope launch** — `pow(abs(dot), 1/4)` velocity redirection on slope contact.
       Requires slope collision (angled surfaces) — a bigger feature than flat
       platform collision. Defer until after wall mechanics.
-- [ ] **Terminal velocity readout** — with ForceDrag, `move_force / drag` is the
-      horizontal terminal and `fall_gravity_mult * gravity / (drag * 0.5)` is the
-      fall terminal. Show both live in the sidebar next to the sliders. Cheap,
-      and it turns the sliders into an actual tuning interface.
 
 ### Hollow Knight family
 
@@ -172,6 +173,7 @@ like is ForceDrag — prioritize it.
 - [ ] **Long runway level** — third `LevelId` variant (~2400×600, no interior
       platforms). For reaching ForceDrag horizontal terminal and testing
       asymmetric gravity without hitting a wall after 1 second. Cheap, data-only.
+- [ ] make `drag_surface` an structure property not a movement parameter.
 
 ---
 

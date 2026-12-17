@@ -71,8 +71,9 @@ pub struct MovementParams {
     pub air_control: f32,
 
     // ForceDrag only
-    pub move_force: f32, // px/s² added to vx while direction held
-    pub drag: f32,       // 1/s, horizontal; vertical uses drag * 0.5
+    pub move_force: f32,   // px/s² added to vx while direction held
+    pub drag_surface: f32, // 1/s, horizontal; vertical uses drag * 0.5
+    pub drag_air: f32,     // 1/s, horizontal; vertical uses drag * 0.5
 
     // Shared
     pub gravity: f32,
@@ -102,10 +103,11 @@ impl MovementParams {
 
             // ForceDrag
             move_force: 0.0,
-            drag: 0.0, // horizontal terminal ≈ 625 px/s, τ ≈ 0.25s
+            drag_surface: 0.0,
+            drag_air: 0.0,
 
             //shared
-            fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
+            fall_gravity_mult: 2.0,
             wall_friction: 0.0,
         }
     }
@@ -126,10 +128,11 @@ impl MovementParams {
 
             // ForceDrag
             move_force: 0.0,
-            drag: 0.0, // horizontal terminal ≈ 625 px/s, τ ≈ 0.25s
+            drag_surface: 0.0,
+            drag_air: 0.0,
 
             //shared
-            fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
+            fall_gravity_mult: 2.0,
             wall_friction: 0.0,
         }
     }
@@ -148,13 +151,12 @@ impl MovementParams {
             dash_speed: 1200.0,
             world_time_scale: 1.0,
 
-            // ForceDrag
             move_force: 0.0,
-            drag: 0.0, // horizontal terminal ≈ 625 px/s, τ ≈ 0.25s
+            drag_surface: 0.0,
+            drag_air: 0.0,
             wall_friction: 0.0,
 
-            //shared
-            fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
+            fall_gravity_mult: 2.0,
         }
     }
 
@@ -169,7 +171,8 @@ impl MovementParams {
 
             // ForceDrag
             move_force: 2500.0,
-            drag: 4.0, // horizontal terminal ≈ 625 px/s, τ ≈ 0.25s
+            drag_surface: 4.0,
+            drag_air: 2.0,
 
             // Shared
             gravity: 1800.0,
@@ -180,6 +183,38 @@ impl MovementParams {
             dash_speed: 0.0,        // no dash
             world_time_scale: 1.0,
             wall_friction: WALL_FRICTION,
+        }
+    }
+
+    /// Horizontal terminal on the ground. TV → move_speed; FD → move_force / drag_surface.
+    pub fn terminal_vx_surface(&self) -> Option<f32> {
+        match self.model {
+            MovementModel::TargetVelocity => Some(self.move_speed),
+            MovementModel::ForceDrag if self.drag_surface > 0.0 => {
+                Some(self.move_force / self.drag_surface)
+            }
+            _ => None,
+        }
+    }
+
+    /// Horizontal terminal in the air.
+    pub fn terminal_vx_air(&self) -> Option<f32> {
+        match self.model {
+            MovementModel::TargetVelocity => Some(self.move_speed),
+            MovementModel::ForceDrag if self.drag_air > 0.0 => {
+                Some(self.move_force / self.drag_air)
+            }
+            _ => None,
+        }
+    }
+
+    /// Falling terminal in the air (doesn't make sense on the ground — vy is zeroed there).
+    pub fn terminal_fall_vy(&self) -> Option<f32> {
+        match self.model {
+            MovementModel::ForceDrag if self.drag_air > 0.0 => {
+                Some(self.gravity * self.fall_gravity_mult / self.drag_air)
+            }
+            _ => None,
         }
     }
 }
@@ -275,13 +310,12 @@ impl GameEngine {
         let (sx, sy) = self.level.player_spawn;
 
         self.player.bounds = Rect::new(sx, sy, self.player.bounds.w, self.player.bounds.h);
-        Player::new(sx, sy);
+        self.player = Player::new(sx, sy);
         // params, input, gravity_dir, world_frozen: untouched
     }
 
     pub fn next_level(&mut self) {
         self.load_level(self.level_id.next());
-        self.respawn();
     }
 
     pub fn load_level(&mut self, id: LevelId) {
@@ -368,9 +402,13 @@ impl GameEngine {
                 }
                 MovementModel::ForceDrag => {
                     self.player.vx += move_dir * self.params.move_force * dt;
-                    self.player.vx -= self.params.drag * self.player.vx * dt;
-                    // N+ uses half the horizontal drag on vertical (DRAG = {1.0, 0.5})
-                    self.player.vy -= self.params.drag * 0.5 * self.player.vy * dt;
+                    let drag = if self.player.grounded {
+                        self.params.drag_surface
+                    } else {
+                        self.params.drag_air
+                    };
+                    self.player.vx -= drag * self.player.vx * dt;
+                    self.player.vy -= drag * self.player.vy * dt;
                 }
             }
 
