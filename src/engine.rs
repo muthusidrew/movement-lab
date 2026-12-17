@@ -12,11 +12,11 @@ const TRAIL_CAPACITY: usize = 10;
 const TRAIL_INITIAL_ALPHA: f32 = 0.45;
 const TRAIL_FADE: f32 = 0.85;
 
-// --- Feel tunables (will move to MovementParams during live-tuning step) ---
+// --- Feel tunables that stay global (per-preset values in MovementParams) ---
 const JUMP_BUFFER_DURATION: f32 = 0.12;
-const DASH_DURATION: f32 = 0.14;
-const DASH_COOLDOWN: f32 = 0.45;
-const WALL_FRICTION: f32 = 60.0;
+/// Duration of the visual dash flash. Dash is an instantaneous impulse — this
+/// just controls how long the player renders yellow after pressing Shift.
+const DASH_VISUAL_DURATION: f32 = 0.14;
 
 pub const PLAYER_W: f32 = 28.0;
 pub const PLAYER_H: f32 = 36.0;
@@ -42,180 +42,65 @@ impl Rect {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MovementModel {
-    /// Accelerate toward move_dir * move_speed. Terminal velocity = move_speed.
-    /// Hollow Knight, Ghostrunner, Realistic Momentum.
-    TargetVelocity,
-    /// Constant force per tick, drag bleeds it off. Terminal = move_force / drag.
-    /// N+ family: momentum-heavy, but you can still steer in the air.
-    ForceDrag,
-}
-
-impl MovementModel {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::TargetVelocity => "Target Velocity",
-            Self::ForceDrag => "Force + Drag",
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct MovementParams {
-    pub model: MovementModel,
-
-    // TargetVelocity only
-    pub move_speed: f32,
-    pub ground_accel: f32,
-    pub air_control: f32,
-
-    // ForceDrag only
+    // Horizontal (ForceDrag model)
     pub move_force: f32,   // px/s² added to vx while direction held
-    pub drag_surface: f32, // 1/s, horizontal; vertical uses drag * 0.5
-    pub drag_air: f32,     // 1/s, horizontal; vertical uses drag * 0.5
+    pub drag_surface: f32, // 1/s, applied to vx + vy while grounded
+    pub drag_air: f32,     // 1/s, applied to vx + vy while airborne
 
-    // Shared
+    // Vertical
     pub gravity: f32,
     pub fall_gravity_mult: f32, // 1.0 = symmetric; 2.0 = N+ fall speed
-    pub jump_force: f32,
-    pub jump_cut: f32,
-    pub coyote_time: f32,
-    pub dash_speed: f32, // 0.0 disables dash for this preset
+    pub jump_force: f32,        // additive impulse
+    pub jump_cut: f32,          // 1.0 = no cut on release
+    pub coyote_time: f32,       // 0.0 = unforgiving
+
+    // Dash — instantaneous horizontal impulse, momentum preserved by drag
+    pub dash_impulse: f32, // px/s added to vx in facing direction; 0 = disabled
+    pub dash_cooldown: f32, // seconds until next dash allowed
+
+    // Wall
+    pub wall_friction: f32, // 1/s, applied while pressing into wall + falling
+
+    // Time
     pub world_time_scale: f32,
-    pub wall_friction: f32,
 }
 
 impl MovementParams {
-    pub fn hollow_knight() -> Self {
-        Self {
-            model: MovementModel::TargetVelocity,
-
-            move_speed: 420.0,
-            ground_accel: 5500.0,
-            air_control: 0.90,
-            gravity: 2300.0,
-            jump_force: 750.0,
-            jump_cut: 0.40,
-            coyote_time: 0.12,
-            dash_speed: 950.0,
-            world_time_scale: 1.0,
-
-            // ForceDrag
-            move_force: 0.0,
-            drag_surface: 0.0,
-            drag_air: 0.0,
-
-            //shared
-            fall_gravity_mult: 2.0,
-            wall_friction: 0.0,
-        }
-    }
-
-    pub fn realistic_momentum() -> Self {
-        Self {
-            model: MovementModel::TargetVelocity,
-
-            move_speed: 480.0,
-            ground_accel: 650.0,
-            air_control: 0.12,
-            gravity: 1500.0,
-            jump_force: 620.0,
-            jump_cut: 0.95,
-            coyote_time: 0.0,
-            dash_speed: 750.0,
-            world_time_scale: 1.0,
-
-            // ForceDrag
-            move_force: 0.0,
-            drag_surface: 0.0,
-            drag_air: 0.0,
-
-            //shared
-            fall_gravity_mult: 2.0,
-            wall_friction: 0.0,
-        }
-    }
-
-    pub fn ghostrunner() -> Self {
-        Self {
-            model: MovementModel::TargetVelocity,
-
-            move_speed: 680.0,
-            ground_accel: 7500.0,
-            air_control: 1.0,
-            gravity: 2600.0,
-            jump_force: 820.0,
-            jump_cut: 0.50,
-            coyote_time: 0.15,
-            dash_speed: 1200.0,
-            world_time_scale: 1.0,
-
-            move_force: 0.0,
-            drag_surface: 0.0,
-            drag_air: 0.0,
-            wall_friction: 0.0,
-
-            fall_gravity_mult: 2.0,
-        }
-    }
-
     pub fn n_plus() -> Self {
         Self {
-            model: MovementModel::ForceDrag,
-
-            // TargetVelocity fields, unused here
-            move_speed: 0.0,
-            ground_accel: 0.0,
-            air_control: 1.0,
-
-            // ForceDrag
             move_force: 2500.0,
             drag_surface: 4.0,
             drag_air: 2.0,
 
-            // Shared
             gravity: 1800.0,
-            fall_gravity_mult: 2.0, // falling terminal ≈ 1800 px/s
-            jump_force: 1100.0,     // additive impulse
-            jump_cut: 1.0,          // clone has no jump cut
-            coyote_time: 0.0,       // unforgiving
-            dash_speed: 0.0,        // no dash
+            fall_gravity_mult: 2.0,
+            jump_force: 1100.0,
+            jump_cut: 1.0,
+            coyote_time: 0.0,
+
+            dash_impulse: 1500.0,
+            dash_cooldown: 0.45,
+
+            wall_friction: 60.0,
             world_time_scale: 1.0,
-            wall_friction: WALL_FRICTION,
         }
     }
 
-    /// Horizontal terminal on the ground. TV → move_speed; FD → move_force / drag_surface.
+    /// Horizontal terminal on the ground.
     pub fn terminal_vx_surface(&self) -> Option<f32> {
-        match self.model {
-            MovementModel::TargetVelocity => Some(self.move_speed),
-            MovementModel::ForceDrag if self.drag_surface > 0.0 => {
-                Some(self.move_force / self.drag_surface)
-            }
-            _ => None,
-        }
+        (self.drag_surface > 0.0).then(|| self.move_force / self.drag_surface)
     }
 
     /// Horizontal terminal in the air.
     pub fn terminal_vx_air(&self) -> Option<f32> {
-        match self.model {
-            MovementModel::TargetVelocity => Some(self.move_speed),
-            MovementModel::ForceDrag if self.drag_air > 0.0 => {
-                Some(self.move_force / self.drag_air)
-            }
-            _ => None,
-        }
+        (self.drag_air > 0.0).then(|| self.move_force / self.drag_air)
     }
 
-    /// Falling terminal in the air (doesn't make sense on the ground — vy is zeroed there).
+    /// Falling terminal in the air.
     pub fn terminal_fall_vy(&self) -> Option<f32> {
-        match self.model {
-            MovementModel::ForceDrag if self.drag_air > 0.0 => {
-                Some(self.gravity * self.fall_gravity_mult / self.drag_air)
-            }
-            _ => None,
-        }
+        (self.drag_air > 0.0).then(|| self.gravity * self.fall_gravity_mult / self.drag_air)
     }
 }
 
@@ -235,23 +120,16 @@ pub struct Player {
     pub grounded: bool,
     pub coyote_timer: f32,
     pub jump_buffer: f32,
+    /// Visual-only dash flash. Decrements each tick; does NOT affect physics.
     pub dash_timer: f32,
     pub dash_cooldown: f32,
     pub facing: f32,
     pub trail: Vec<(f32, f32, f32)>, // (x, y, alpha)
     pub touching_wall: bool,
-    pub wall_dir: f32,
+    pub wall_dir: f32, // -1 = wall on left, +1 = wall on right, 0 = none
 }
 
 impl Player {
-    pub fn render_bounds(&self, alpha: f32) -> Rect {
-        Rect {
-            x: self.prev_x + (self.bounds.x - self.prev_x) * alpha,
-            y: self.prev_y + (self.bounds.y - self.prev_y) * alpha,
-            w: self.bounds.w,
-            h: self.bounds.h,
-        }
-    }
     pub fn new(spawn_x: f32, spawn_y: f32) -> Self {
         Self {
             bounds: Rect::new(spawn_x, spawn_y, PLAYER_W, PLAYER_H),
@@ -267,7 +145,16 @@ impl Player {
             facing: 1.0,
             trail: Vec::with_capacity(TRAIL_CAPACITY + 1),
             touching_wall: false,
-            wall_dir: 1.0,
+            wall_dir: 0.0,
+        }
+    }
+
+    pub fn render_bounds(&self, alpha: f32) -> Rect {
+        Rect {
+            x: self.prev_x + (self.bounds.x - self.prev_x) * alpha,
+            y: self.prev_y + (self.bounds.y - self.prev_y) * alpha,
+            w: self.bounds.w,
+            h: self.bounds.h,
         }
     }
 }
@@ -285,7 +172,7 @@ pub struct GameEngine {
     pub params: MovementParams,
     pub input: InputState,
     pub player: Player,
-    pub level: Level, // <-- Layout lives here now
+    pub level: Level,
     pub level_id: LevelId,
     pub gravity_dir: f32,
     pub world_frozen: bool,
@@ -299,7 +186,7 @@ impl GameEngine {
             params: MovementParams::n_plus(),
             input: InputState::default(),
             player: Player::new(sx, sy),
-            level, // <-- Pass in the layout
+            level,
             level_id: id,
             gravity_dir: 1.0,
             world_frozen: false,
@@ -308,8 +195,6 @@ impl GameEngine {
 
     pub fn respawn(&mut self) {
         let (sx, sy) = self.level.player_spawn;
-
-        self.player.bounds = Rect::new(sx, sy, self.player.bounds.w, self.player.bounds.h);
         self.player = Player::new(sx, sy);
         // params, input, gravity_dir, world_frozen: untouched
     }
@@ -356,12 +241,14 @@ impl GameEngine {
         }
     }
 
+    /// Dash = an impulse in the facing direction. Drag (surface or air) bleeds
+    /// it back toward terminal. Chained dashes stack velocity up to a bounded
+    /// fixed point (see comment on MovementParams::n_plus()).
     pub fn trigger_dash(&mut self) {
-        if self.player.dash_cooldown <= 0.0 && self.params.dash_speed > 0.0 {
-            self.player.dash_timer = DASH_DURATION;
-            self.player.dash_cooldown = DASH_COOLDOWN;
-            self.player.vy = 0.0;
-            self.player.vx = self.player.facing * self.params.dash_speed;
+        if self.player.dash_cooldown <= 0.0 && self.params.dash_impulse > 0.0 {
+            self.player.dash_cooldown = self.params.dash_cooldown;
+            self.player.vx += self.player.facing * self.params.dash_impulse;
+            self.player.dash_timer = DASH_VISUAL_DURATION;
         }
     }
 
@@ -382,57 +269,31 @@ impl GameEngine {
         self.player.dash_cooldown = (self.player.dash_cooldown - dt).max(0.0);
         self.player.coyote_timer = (self.player.coyote_timer - dt).max(0.0);
         self.player.jump_buffer = (self.player.jump_buffer - dt).max(0.0);
+        self.player.dash_timer = (self.player.dash_timer - dt).max(0.0); // visual only
 
-        if self.player.dash_timer > 0.0 {
-            self.player.dash_timer -= dt;
+        // Horizontal — ForceDrag
+        self.player.vx += move_dir * self.params.move_force * dt;
+        let drag = if self.player.grounded {
+            self.params.drag_surface
         } else {
-            match self.params.model {
-                MovementModel::TargetVelocity => {
-                    let accel = if self.player.grounded {
-                        self.params.ground_accel
-                    } else {
-                        self.params.ground_accel * self.params.air_control
-                    };
-                    let target_vx = move_dir * self.params.move_speed;
-                    if self.player.vx < target_vx {
-                        self.player.vx = (self.player.vx + accel * dt).min(target_vx);
-                    } else if self.player.vx > target_vx {
-                        self.player.vx = (self.player.vx - accel * dt).max(target_vx);
-                    }
-                }
-                MovementModel::ForceDrag => {
-                    self.player.vx += move_dir * self.params.move_force * dt;
-                    let drag = if self.player.grounded {
-                        self.params.drag_surface
-                    } else {
-                        self.params.drag_air
-                    };
-                    self.player.vx -= drag * self.player.vx * dt;
-                    self.player.vy -= drag * self.player.vy * dt;
-                }
-            }
+            self.params.drag_air
+        };
+        self.player.vx -= drag * self.player.vx * dt;
+        self.player.vy -= drag * self.player.vy * dt;
 
-            // Gravity, shared; fall multiplier applies to both models
-            let falling = (self.player.vy * self.gravity_dir) > 0.0;
-            let grav_mult = if falling {
-                self.params.fall_gravity_mult
-            } else {
-                1.0
-            };
-            self.player.vy += self.params.gravity * grav_mult * self.gravity_dir * dt;
-        }
+        // Gravity (asymmetric — falling uses fall_gravity_mult)
+        let falling = (self.player.vy * self.gravity_dir) > 0.0;
+        let grav_mult = if falling {
+            self.params.fall_gravity_mult
+        } else {
+            1.0
+        };
+        self.player.vy += self.params.gravity * grav_mult * self.gravity_dir * dt;
 
+        // Jump — additive impulse for ForceDrag
         if self.player.jump_buffer > 0.0 && (self.player.grounded || self.player.coyote_timer > 0.0)
         {
-            match self.params.model {
-                MovementModel::TargetVelocity => {
-                    self.player.vy = -self.params.jump_force * self.gravity_dir;
-                }
-                MovementModel::ForceDrag => {
-                    // N+: impulse is *added* to existing velocity (groundNormal * JUMP_FORCE)
-                    self.player.vy += -self.params.jump_force * self.gravity_dir;
-                }
-            }
+            self.player.vy += -self.params.jump_force * self.gravity_dir;
             self.player.grounded = false;
             self.player.coyote_timer = 0.0;
             self.player.jump_buffer = 0.0;
@@ -455,6 +316,7 @@ impl GameEngine {
             }
         }
 
+        // Wall friction — only while pressing into a wall AND falling (relative to gravity)
         if self.player.touching_wall && self.player.vy * self.gravity_dir > 0.0 {
             let decay = (-self.params.wall_friction * dt).exp();
             self.player.vx *= decay;
@@ -467,18 +329,16 @@ impl GameEngine {
         for plat in &self.level.platforms {
             if self.player.bounds.intersects(plat) {
                 if self.player.vy > 0.0 {
-                    //going up
+                    // moving DOWN in world coords → landing on platform top
                     self.player.bounds.y = plat.y - self.player.bounds.h;
                     if self.gravity_dir > 0.0 {
-                        //gravity wants you down
                         self.player.grounded = true;
                         self.player.coyote_timer = self.params.coyote_time;
                     }
                 } else if self.player.vy < 0.0 {
-                    //going down
+                    // moving UP → hitting platform bottom (ceiling)
                     self.player.bounds.y = plat.y + plat.h;
                     if self.gravity_dir < 0.0 {
-                        //gravity wants you up
                         self.player.grounded = true;
                         self.player.coyote_timer = self.params.coyote_time;
                     }
@@ -487,7 +347,7 @@ impl GameEngine {
             }
         }
 
-        // Trail update
+        // Trail
         self.player.trail.push((
             self.player.bounds.x,
             self.player.bounds.y,

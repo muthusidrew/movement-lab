@@ -1,5 +1,5 @@
 // src/render.rs (New File)
-use crate::engine::{GameEngine, MovementModel, MovementParams};
+use crate::engine::{GameEngine, MovementParams};
 use crate::theme::{
     ARENA_BG, ORB_ACTIVE, ORB_FROZEN, PLATFORM, PLAYER, PLAYER_DASHING, PLAYER_EYE, SIDEBAR_BG,
     SIDEBAR_BORDER, trail_color,
@@ -109,26 +109,7 @@ pub fn draw_sidebar(world: &mut GameEngine, sidebar_x: f32, sidebar_w: f32) {
         .ui(&mut root_ui(), |ui| {
             ui.label(None, "Movement Lab");
 
-            // Presets (compact so toggles + sliders stay reachable)
-            if widgets::Button::new("Hollow Knight")
-                .size(Vec2::new(238.0, 26.0))
-                .ui(ui)
-            {
-                world.params = MovementParams::hollow_knight();
-            }
-            if widgets::Button::new("Realistic")
-                .size(Vec2::new(238.0, 26.0))
-                .ui(ui)
-            {
-                world.params = MovementParams::realistic_momentum();
-            }
-            if widgets::Button::new("Ghostrunner")
-                .size(Vec2::new(238.0, 26.0))
-                .ui(ui)
-            {
-                world.params = MovementParams::ghostrunner();
-            }
-            if widgets::Button::new("N+ (Momentum)")
+            if widgets::Button::new("Reset to N+ defaults")
                 .size(Vec2::new(238.0, 26.0))
                 .ui(ui)
             {
@@ -169,28 +150,13 @@ pub fn draw_sidebar(world: &mut GameEngine, sidebar_x: f32, sidebar_w: f32) {
                 println!("{:#?}", world.params);
             }
 
-            ui.label(None, &format!("— {} —", world.params.model.name()));
-
-            match world.params.model {
-                MovementModel::TargetVelocity => {
-                    slider(ui, "move_speed", &mut world.params.move_speed, 50.0..1500.0);
-                    slider(
-                        ui,
-                        "ground_accel",
-                        &mut world.params.ground_accel,
-                        100.0..15000.0,
-                    );
-                    slider(ui, "air_control", &mut world.params.air_control, 0.0..1.0);
-                }
-                MovementModel::ForceDrag => {
-                    slider(
-                        ui,
-                        "move_force",
-                        &mut world.params.move_force,
-                        100.0..10000.0,
-                    );
-                }
-            }
+            ui.label(None, "— Horizontal —");
+            slider(
+                ui,
+                "move_force",
+                &mut world.params.move_force,
+                100.0..10000.0,
+            );
 
             ui.label(None, "— Vertical —");
             slider(ui, "gravity", &mut world.params.gravity, 500.0..5000.0);
@@ -209,12 +175,18 @@ pub fn draw_sidebar(world: &mut GameEngine, sidebar_x: f32, sidebar_w: f32) {
             slider(ui, "jump_cut", &mut world.params.jump_cut, 0.0..1.0);
             slider(ui, "coyote_time", &mut world.params.coyote_time, 0.0..0.5);
             // Dash + time
-            ui.label(None, "— Dash / Time —");
+            ui.label(None, "— Dash —");
             slider(
                 ui,
-                "dash_speed",
-                &mut world.params.dash_speed,
-                200.0..2000.0,
+                "dash_impulse",
+                &mut world.params.dash_impulse,
+                0.0..3000.0,
+            );
+            slider(
+                ui,
+                "dash_cooldown",
+                &mut world.params.dash_cooldown,
+                0.1..2.0,
             );
             slider(
                 ui,
@@ -228,21 +200,22 @@ pub fn draw_sidebar(world: &mut GameEngine, sidebar_x: f32, sidebar_w: f32) {
                 &mut world.params.drag_surface,
                 0.1..20.0,
             );
+            ui.label(None, "— Wall —");
+            slider(
+                ui,
+                "wall_friction",
+                &mut world.params.wall_friction,
+                0.0..100.0,
+            );
             slider(ui, "drag_air", &mut world.params.drag_air, 0.1..20.0);
-            // Terminal readouts — derived from the sliders above. Shown for both models;
-            // for TargetVelocity the vx terminals just echo move_speed and fall is "—".
-            let fmt = |v: Option<f32>| v.map(|x| format!("{:.0}", x)).unwrap_or_else(|| "—".into());
             ui.label(
                 None,
                 &format!(
-                    "Term vx: surf {} | air {}",
-                    fmt(world.params.terminal_vx_surface()),
-                    fmt(world.params.terminal_vx_air()),
+                    "vx term: surf {:.0} | air {:.0} | fall {:.0}",
+                    world.params.terminal_vx_surface().unwrap_or(0.0),
+                    world.params.terminal_vx_air().unwrap_or(0.0),
+                    world.params.terminal_fall_vy().unwrap_or(0.0),
                 ),
-            );
-            ui.label(
-                None,
-                &format!("Term fall: {}", fmt(world.params.terminal_fall_vy()),),
             );
         });
 }
